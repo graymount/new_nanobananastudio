@@ -22,5 +22,8 @@
       "maxDuration": 30
     }
   },
-  "crons": []
+  "crons": [],
+  "git": {
+    "deploymentEnabled": false
+  }
 }
