@@ -34,6 +34,8 @@
     "migrate:users": "npx tsx scripts/migration/run-all.ts --step users",
     "migrate:usage": "npx tsx scripts/migration/run-all.ts --step usage",
     "migrate:images": "npx tsx scripts/migration/run-all.ts --step images",
+    "migrate:creem-balances": "tsx scripts/migration/migrate-creem-balances.ts",
+    "test": "tsx --test src/shared/services/creem-genai.test.ts",
     "postinstall": "fumadocs-mdx",
     "cf:preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "cf:deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",

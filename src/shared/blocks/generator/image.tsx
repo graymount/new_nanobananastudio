@@ -263,7 +263,8 @@ export function ImageGenerator({
   }, []);
 
   const promptLength = prompt.trim().length;
-  const remainingCredits = user?.credits?.remainingCredits ?? 0;
+  const rawCredits = user?.credits?.remainingCredits;
+  const remainingCredits = typeof rawCredits === 'number' ? rawCredits : null;
   const isPromptTooLong = promptLength > MAX_PROMPT_LENGTH;
   const isTextToImageMode = activeTab === 'text-to-image';
 
@@ -576,7 +577,7 @@ export function ImageGenerator({
       return;
     }
 
-    if (remainingCredits < costCredits) {
+    if (remainingCredits !== null && remainingCredits < costCredits) {
       setIsShowCreditsExhaustedModal(true);
       return;
     }
@@ -1016,13 +1017,13 @@ export function ImageGenerator({
                     </span>
                     <span>{t('credits_remaining', { credits: 0 })}</span>
                   </div>
-                ) : user && remainingCredits > 0 ? (
+                ) : user && remainingCredits !== 0 ? (
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-primary">
                       {t('credits_cost', { credits: costCredits })}
                     </span>
                     <span>
-                      {t('credits_remaining', { credits: remainingCredits })}
+                      {t('credits_remaining', { credits: remainingCredits ?? 0 })}
                     </span>
                   </div>
                 ) : (
@@ -1032,7 +1033,7 @@ export function ImageGenerator({
                         {t('credits_cost', { credits: costCredits })}
                       </span>
                       <span>
-                        {t('credits_remaining', { credits: remainingCredits })}
+                        {t('credits_remaining', { credits: remainingCredits ?? 0 })}
                       </span>
                     </div>
                     <Link href="/pricing">

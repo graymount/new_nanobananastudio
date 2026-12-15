@@ -94,7 +94,15 @@ export default async function CreditsPage({
     },
   };
 
-  const remainingCredits = await getRemainingCredits(user.id);
+  let remainingCredits: number | null = null;
+  try {
+    remainingCredits = await getRemainingCredits(user.id);
+  } catch (error) {
+    console.error(
+      '[creem] balance read failed',
+      error instanceof Error ? error.message : 'error'
+    );
+  }
 
   const tabs: Tab[] = [
     {
@@ -132,7 +140,7 @@ export default async function CreditsPage({
         className="max-w-md"
       >
         <div className="text-primary text-3xl font-bold">
-          {remainingCredits}
+          {remainingCredits ?? '—'}
         </div>
       </PanelCard>
       <TableCard title={t('list.title')} tabs={tabs} table={table} />

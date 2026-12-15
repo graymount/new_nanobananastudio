@@ -234,15 +234,21 @@ export function VideoGenerator({
   );
   const [isMounted, setIsMounted] = useState(false);
 
-  const { user, isCheckSign, setIsShowSignModal, setIsShowCreditsExhaustedModal, fetchUserCredits } =
-    useAppContext();
+  const {
+    user,
+    isCheckSign,
+    setIsShowSignModal,
+    setIsShowCreditsExhaustedModal,
+    fetchUserCredits,
+  } = useAppContext();
 
   useEffect(() => {
     setIsMounted(true);
   }, []);
 
   const promptLength = prompt.trim().length;
-  const remainingCredits = user?.credits?.remainingCredits ?? 0;
+  const rawCredits = user?.credits?.remainingCredits;
+  const remainingCredits = typeof rawCredits === 'number' ? rawCredits : null;
   const isPromptTooLong = promptLength > MAX_PROMPT_LENGTH;
   const isTextToVideoMode = activeTab === 'text-to-video';
   const isImageToVideoMode = activeTab === 'image-to-video';
@@ -481,7 +487,7 @@ export function VideoGenerator({
       return;
     }
 
-    if (remainingCredits < costCredits) {
+    if (remainingCredits !== null && remainingCredits < costCredits) {
       setIsShowCreditsExhaustedModal(true);
       return;
     }
@@ -797,13 +803,15 @@ export function VideoGenerator({
                     </span>
                     <span>{t('credits_remaining', { credits: 0 })}</span>
                   </div>
-                ) : user && remainingCredits > 0 ? (
+                ) : user && remainingCredits !== 0 ? (
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-primary">
                       {t('credits_cost', { credits: costCredits })}
                     </span>
                     <span>
-                      {t('credits_remaining', { credits: remainingCredits })}
+                      {t('credits_remaining', {
+                        credits: remainingCredits ?? 0,
+                      })}
                     </span>
                   </div>
                 ) : (
@@ -813,7 +821,9 @@ export function VideoGenerator({
                         {t('credits_cost', { credits: costCredits })}
                       </span>
                       <span>
-                        {t('credits_remaining', { credits: remainingCredits })}
+                        {t('credits_remaining', {
+                          credits: remainingCredits ?? 0,
+                        })}
                       </span>
                     </div>
                     <Link href="/pricing">

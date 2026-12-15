@@ -1,6 +1,7 @@
 import { getTranslations } from 'next-intl/server';
 
 import {
+  PaymentCustomer,
   PaymentInterval,
   PaymentOrder,
   PaymentPrice,
@@ -16,6 +17,7 @@ import {
   updateOrderByOrderNo,
 } from '@/shared/models/order';
 import { getUserInfo } from '@/shared/models/user';
+import { ensureGenerationWallet } from '@/shared/services/creem-wallet';
 import { getPaymentService } from '@/shared/services/payment';
 import { PricingCurrency } from '@/shared/types/blocks/pricing';
 
@@ -203,12 +205,20 @@ export async function POST(req: Request) {
         : `${callbackBaseUrl}/settings/payments`;
 
     // build checkout order
+    const customer: PaymentCustomer = {
+      name: user.name,
+      email: user.email,
+    };
+
+    // Creem adds purchased credits to this customer's generation wallet.
+    if (paymentProvider.name === 'creem') {
+      const wallet = await ensureGenerationWallet(user.id);
+      customer.id = wallet.customerId;
+    }
+
     const checkoutOrder: PaymentOrder = {
       description: pricingItem.product_name,
-      customer: {
-        name: user.name,
-        email: user.email,
-      },
+      customer,
       type: paymentType,
       metadata: {
         app_name: configs.app_name,
@@ -351,9 +361,7 @@ async function getPromotionCode(
     const promotionCodes = configs[configKey];
     if (promotionCodes) {
       const parsed = JSON.parse(promotionCodes);
-      return (
-        parsed[`${productId}_${checkoutCurrency}`] || parsed[productId]
-      );
+      return parsed[`${productId}_${checkoutCurrency}`] || parsed[productId];
     }
   } catch (e: any) {
     console.log('get promotion code failed:', e);

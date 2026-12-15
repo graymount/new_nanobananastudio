@@ -288,8 +288,7 @@ export async function getSettings() {
     {
       name: 'app_description',
       title: 'App Description',
-      placeholder:
-        'TextRender Studio - AI Image Generator for Readable Text',
+      placeholder: 'TextRender Studio - AI Image Generator for Readable Text',
       type: 'textarea',
       group: 'appinfo',
       tab: 'general',
@@ -549,13 +548,14 @@ export async function getSettings() {
       name: 'creem_environment',
       title: 'Creem Environment',
       type: 'select',
-      value: 'sandbox',
+      value: 'production',
       options: [
         { title: 'Sandbox', value: 'sandbox' },
         { title: 'Production', value: 'production' },
       ],
       group: 'creem',
       tab: 'payment',
+      tip: 'Generation credits and moderation must use Production with a live API key. A creem_test_ key only talks to the sandbox and does not satisfy Creem Gen AI compliance. Live keys always use https://api.creem.io.',
     },
     {
       name: 'creem_api_key',

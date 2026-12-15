@@ -37,12 +37,18 @@ export const user = table(
     ip: text('ip').notNull().default(''),
     locale: text('locale').notNull().default(''),
     deviceId: text('device_id').notNull().default(''),
+    // Creem customer (cust_...) and generation wallet (cca_...).
+    creemCustomerId: text('creem_customer_id'),
+    creemCreditAccountId: text('creem_credit_account_id'),
+    // Set after the local balance has been copied into the Creem wallet once.
+    creemLocalBalanceMigratedAt: timestamp('creem_local_balance_migrated_at'),
   },
   (table) => [
     // Search users by name in admin dashboard
     index('idx_user_name').on(table.name),
     // Order users by registration time for latest users list
     index('idx_user_created_at').on(table.createdAt),
+    index('idx_user_creem_customer_id').on(table.creemCustomerId),
   ]
 );
 
@@ -496,7 +502,10 @@ export const aiTask = table(
     taskResult: text('task_result'), // provider task result
     costCredits: integer('cost_credits').notNull().default(0),
     scene: text('scene').notNull().default(''),
-    creditId: text('credit_id'), // credit consumption record id
+    creditId: text('credit_id'), // legacy local credit consumption record id
+    creemModerationId: text('creem_moderation_id'),
+    creemDebitId: text('creem_debit_id'),
+    creemDebitReversedAt: timestamp('creem_debit_reversed_at'),
   },
   (table) => [
     // Composite: Query user's AI tasks by status

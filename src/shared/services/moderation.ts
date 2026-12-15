@@ -1,5 +1,7 @@
 import { getAllConfigs } from '@/shared/models/config';
 
+import { assertCreemLive, resolveCreemEndpoint } from './creem-genai';
+
 const MODERATION_TIMEOUT_MS = 5000;
 
 export type ModerationDecision = 'allow' | 'flag' | 'deny';
@@ -34,6 +36,10 @@ export async function moderatePrompt({
   prompt: string;
   externalId?: string;
 }): Promise<ModerationOutcome> {
+  if (!prompt.trim()) {
+    throw new ModerationError('empty prompt', 'service_unavailable');
+  }
+
   const configs = await getAllConfigs();
 
   if (configs.creem_enabled !== 'true' || !configs.creem_api_key) {
@@ -43,10 +49,12 @@ export async function moderatePrompt({
     );
   }
 
-  const baseUrl =
-    configs.creem_environment === 'production'
-      ? 'https://api.creem.io'
-      : 'https://test-api.creem.io';
+  const endpoint = resolveCreemEndpoint(
+    configs.creem_environment,
+    configs.creem_api_key
+  );
+  assertCreemLive(endpoint);
+  const baseUrl = endpoint.baseUrl;
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), MODERATION_TIMEOUT_MS);

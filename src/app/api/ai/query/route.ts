@@ -6,6 +6,7 @@ import {
 } from '@/shared/models/ai_task';
 import { getUserInfo } from '@/shared/models/user';
 import { getAIService } from '@/shared/services/ai';
+import { shouldReverseDebit } from '@/shared/services/creem-genai';
 
 export async function POST(req: Request) {
   try {
@@ -51,7 +52,16 @@ export async function POST(req: Request) {
       taskResult: result.taskResult ? JSON.stringify(result.taskResult) : null,
       creditId: task.creditId, // credit consumption record id
     };
-    if (updateAITask.taskInfo !== task.taskInfo) {
+    const reversalPending =
+      shouldReverseDebit(result.taskStatus) &&
+      !!task.creemDebitId &&
+      !task.creemDebitReversedAt;
+
+    if (
+      updateAITask.taskInfo !== task.taskInfo ||
+      updateAITask.status !== task.status ||
+      reversalPending
+    ) {
       await updateAITaskById(task.id, updateAITask);
     }
 
