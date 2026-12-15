@@ -76,8 +76,13 @@ interface SongGeneratorProps {
 
 export function MusicGenerator({ className, srOnlyTitle }: SongGeneratorProps) {
   const t = useTranslations('ai.music');
-  const { user, isCheckSign, setIsShowSignModal, setIsShowCreditsExhaustedModal, fetchUserCredits } =
-    useAppContext();
+  const {
+    user,
+    isCheckSign,
+    setIsShowSignModal,
+    setIsShowCreditsExhaustedModal,
+    fetchUserCredits,
+  } = useAppContext();
 
   // Form state
   const [provider, setProvider] = useState('kie');
@@ -250,7 +255,10 @@ export function MusicGenerator({ className, srOnlyTitle }: SongGeneratorProps) {
       return;
     }
 
-    if (!user.credits || user.credits.remainingCredits < costCredits) {
+    if (
+      typeof user.credits?.remainingCredits === 'number' &&
+      user.credits.remainingCredits < costCredits
+    ) {
       setIsShowCreditsExhaustedModal(true);
       return;
     }
@@ -600,16 +608,14 @@ export function MusicGenerator({ className, srOnlyTitle }: SongGeneratorProps) {
                       {t('generator.credits_remaining', { credits: 0 })}
                     </span>
                   </div>
-                ) : user &&
-                  user.credits &&
-                  user.credits.remainingCredits > 0 ? (
+                ) : user && user.credits?.remainingCredits !== 0 ? (
                   <div className="mb-6 flex items-center justify-between text-sm">
                     <span className="text-primary">
                       {t('generator.credits_cost', { credits: costCredits })}
                     </span>
                     <span className="text-foreground font-medium">
                       {t('generator.credits_remaining', {
-                        credits: user.credits.remainingCredits,
+                        credits: user.credits?.remainingCredits || 0,
                       })}
                     </span>
                   </div>

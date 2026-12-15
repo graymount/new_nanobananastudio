@@ -11,6 +11,11 @@ import {
 } from '@/extensions/payment/types';
 import { getSnowId, getUuid } from '@/shared/lib/hash';
 import { Configs, getAllConfigs } from '@/shared/models/config';
+import {
+  resolveCreemEndpoint,
+  shouldGrantLocalPurchaseCredits,
+} from '@/shared/services/creem-genai';
+import { rememberCreemCustomerId } from '@/shared/services/creem-wallet';
 
 import {
   calculateCreditExpirationTime,
@@ -70,11 +75,14 @@ export function getPaymentServiceWithConfigs(configs: Configs) {
 
   // add creem provider
   if (configs.creem_enabled === 'true') {
+    const creemEndpoint = resolveCreemEndpoint(
+      configs.creem_environment,
+      configs.creem_api_key || ''
+    );
     paymentManager.addProvider(
       new CreemProvider({
         apiKey: configs.creem_api_key,
-        environment:
-          configs.creem_environment === 'production' ? 'production' : 'sandbox',
+        environment: creemEndpoint.live ? 'production' : 'sandbox',
         signingSecret: configs.creem_signing_secret,
       }),
       defaultProvider === 'creem'
@@ -201,6 +209,8 @@ export async function handleCheckoutSuccess({
       );
     }
 
+    await rememberPaymentCustomer(order.userId, session);
+
     // grant credit for order
     let newCredit: NewCredit | undefined = undefined;
     if (order.creditsAmount && order.creditsAmount > 0) {
@@ -237,7 +247,7 @@ export async function handleCheckoutSuccess({
       orderNo,
       updateOrder,
       newSubscription,
-      newCredit,
+      newCredit: localCreditForPurchase(order.paymentProvider, newCredit),
     });
   } else if (
     session.paymentStatus === PaymentStatus.FAILED ||
@@ -338,6 +348,8 @@ export async function handlePaymentSuccess({
       );
     }
 
+    await rememberPaymentCustomer(order.userId, session);
+
     // grant credit for order
     let newCredit: NewCredit | undefined = undefined;
     if (order.creditsAmount && order.creditsAmount > 0) {
@@ -374,7 +386,7 @@ export async function handlePaymentSuccess({
       orderNo,
       updateOrder,
       newSubscription,
-      newCredit,
+      newCredit: localCreditForPurchase(order.paymentProvider, newCredit),
     });
   } else {
     throw new Error('unknown payment status');
@@ -460,6 +472,8 @@ export async function handleSubscriptionRenewal({
       subscriptionResult: JSON.stringify(session.subscriptionResult),
     };
 
+    await rememberPaymentCustomer(subscription.userId, session);
+
     // grant credit for renewal order
     let newCredit: NewCredit | undefined = undefined;
     if (order.creditsAmount && order.creditsAmount > 0) {
@@ -496,7 +510,7 @@ export async function handleSubscriptionRenewal({
       subscriptionNo,
       updateSubscription,
       newOrder: order,
-      newCredit,
+      newCredit: localCreditForPurchase(order.paymentProvider, newCredit),
     });
   } else {
     throw new Error('unknown payment status');
@@ -565,4 +579,28 @@ export async function handleSubscriptionCanceled({
   });
 
   // console.log('handle subscription canceled', subscriptionInfo);
+}
+
+function localCreditForPurchase(
+  provider: string | null | undefined,
+  credit: NewCredit | undefined
+) {
+  if (!shouldGrantLocalPurchaseCredits(provider)) {
+    return undefined;
+  }
+  return credit;
+}
+
+async function rememberPaymentCustomer(
+  userId: string,
+  session: PaymentSession
+) {
+  try {
+    await rememberCreemCustomerId(userId, session.paymentInfo?.paymentUserId);
+  } catch (error) {
+    console.error(
+      '[creem] failed to store payment customer id',
+      error instanceof Error ? error.message : 'error'
+    );
+  }
 }

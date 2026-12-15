@@ -4,8 +4,10 @@ import { db } from '@/core/db';
 import { aiTask, credit } from '@/config/db/schema';
 import { AITaskStatus } from '@/extensions/ai';
 import { appendUserToResult, User } from '@/shared/models/user';
+import { shouldReverseDebit } from '@/shared/services/creem-genai';
+import { reverseCreemDebit } from '@/shared/services/creem-wallet';
 
-import { consumeCredits, CreditStatus } from './credit';
+import { CreditStatus } from './credit';
 
 export type AITask = typeof aiTask.$inferSelect & {
   user?: User;
@@ -14,39 +16,10 @@ export type NewAITask = typeof aiTask.$inferInsert;
 export type UpdateAITask = Partial<Omit<NewAITask, 'id' | 'createdAt'>>;
 
 export async function createAITask(newAITask: NewAITask) {
-  const result = await db().transaction(async (tx) => {
-    // 1. create task record
-    const [taskResult] = await tx.insert(aiTask).values(newAITask).returning();
-
-    if (newAITask.costCredits && newAITask.costCredits > 0) {
-      // 2. consume credits
-      const consumedCredit = await consumeCredits({
-        userId: newAITask.userId,
-        credits: newAITask.costCredits,
-        scene: newAITask.scene,
-        description: `generate ${newAITask.mediaType}`,
-        metadata: JSON.stringify({
-          type: 'ai-task',
-          mediaType: taskResult.mediaType,
-          taskId: taskResult.id,
-        }),
-        tx,
-      });
-
-      // 3. update task record with consumed credit id
-      if (consumedCredit && consumedCredit.id) {
-        taskResult.creditId = consumedCredit.id;
-        await tx
-          .update(aiTask)
-          .set({ creditId: consumedCredit.id })
-          .where(eq(aiTask.id, taskResult.id));
-      }
-    }
-
-    return taskResult;
-  });
-
-  return result;
+  // Generation spend is a Creem wallet debit made before this insert.
+  // costCredits is recorded for display; it is not taken from the local ledger.
+  const [taskResult] = await db().insert(aiTask).values(newAITask).returning();
+  return taskResult;
 }
 
 export async function findAITaskById(id: string) {
@@ -54,52 +27,96 @@ export async function findAITaskById(id: string) {
   return result;
 }
 
-export async function updateAITaskById(id: string, updateAITask: UpdateAITask) {
-  const result = await db().transaction(async (tx) => {
-    // task failed, Revoke credit consumption record
-    if (updateAITask.status === AITaskStatus.FAILED && updateAITask.creditId) {
-      // get consumed credit record
-      const [consumedCredit] = await tx
-        .select()
-        .from(credit)
-        .where(eq(credit.id, updateAITask.creditId));
-      if (consumedCredit && consumedCredit.status === CreditStatus.ACTIVE) {
-        const consumedItems = JSON.parse(consumedCredit.consumedDetail || '[]');
+async function reverseCreemDebitIfNeeded(
+  existing: typeof aiTask.$inferSelect,
+  nextStatus: string
+): Promise<Date | null> {
+  if (
+    !shouldReverseDebit(nextStatus) ||
+    !existing.creemDebitId ||
+    existing.creemDebitReversedAt
+  ) {
+    return existing.creemDebitReversedAt ?? null;
+  }
 
-        // console.log('consumedItems', consumedItems);
+  try {
+    await reverseCreemDebit(existing.creemDebitId);
+    return new Date();
+  } catch (error) {
+    console.error(
+      '[creem] debit reversal failed; needs reconciliation',
+      error instanceof Error ? error.message : 'error'
+    );
+    return null;
+  }
+}
 
-        // add back consumed credits
-        await Promise.all(
-          consumedItems.map((item: any) => {
-            if (item && item.creditId && item.creditsConsumed > 0) {
-              return tx
-                .update(credit)
-                .set({
-                  remainingCredits: sql`${credit.remainingCredits} + ${item.creditsConsumed}`,
-                })
-                .where(eq(credit.id, item.creditId));
-            }
-          })
-        );
+async function refundLegacyLocalCredits(
+  tx: any,
+  creditId: string | null | undefined
+) {
+  if (!creditId) {
+    return;
+  }
 
-        // delete consumed credit record
-        await tx
+  const [consumedCredit] = await tx
+    .select()
+    .from(credit)
+    .where(eq(credit.id, creditId));
+  if (!consumedCredit || consumedCredit.status !== CreditStatus.ACTIVE) {
+    return;
+  }
+
+  const consumedItems = JSON.parse(consumedCredit.consumedDetail || '[]');
+  await Promise.all(
+    consumedItems.map((item: any) => {
+      if (item && item.creditId && item.creditsConsumed > 0) {
+        return tx
           .update(credit)
           .set({
-            status: CreditStatus.DELETED,
+            remainingCredits: sql`${credit.remainingCredits} + ${item.creditsConsumed}`,
           })
-          .where(eq(credit.id, updateAITask.creditId));
+          .where(eq(credit.id, item.creditId));
       }
+    })
+  );
+
+  await tx
+    .update(credit)
+    .set({
+      status: CreditStatus.DELETED,
+    })
+    .where(eq(credit.id, creditId));
+}
+
+export async function updateAITaskById(id: string, updateAITask: UpdateAITask) {
+  const [existing] = await db().select().from(aiTask).where(eq(aiTask.id, id));
+  if (!existing) {
+    return undefined;
+  }
+
+  const nextStatus = updateAITask.status || existing.status;
+  const reversedAt = await reverseCreemDebitIfNeeded(existing, nextStatus);
+  const patch: UpdateAITask = { ...updateAITask };
+  if (reversedAt && !existing.creemDebitReversedAt) {
+    patch.creemDebitReversedAt = reversedAt;
+  }
+
+  const result = await db().transaction(async (tx) => {
+    if (shouldReverseDebit(nextStatus)) {
+      await refundLegacyLocalCredits(
+        tx,
+        updateAITask.creditId || existing.creditId
+      );
     }
 
-    // update task
-    const [result] = await tx
+    const [updated] = await tx
       .update(aiTask)
-      .set(updateAITask)
+      .set(patch)
       .where(eq(aiTask.id, id))
       .returning();
 
-    return result;
+    return updated;
   });
 
   return result;

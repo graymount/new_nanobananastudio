@@ -1,8 +1,26 @@
-import { and, asc, count, desc, eq, gt, gte, inArray, isNull, ne, or, sum } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  ne,
+  or,
+  sum,
+} from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import { credit, user as userTable } from '@/config/db/schema';
 import { getSnowId, getUuid } from '@/shared/lib/hash';
+import {
+  creditGenerationWallet,
+  getGenerationBalances,
+  getUserGenerationBalance,
+} from '@/shared/services/creem-wallet';
 
 import { getAllConfigs } from './config';
 import { appendUserToResult, User } from './user';
@@ -295,8 +313,15 @@ export async function consumeCredits({
   return await db().transaction(execute);
 }
 
-// get remaining credits
+// Spendable balance lives in the Creem generation wallet.
 export async function getRemainingCredits(userId: string): Promise<number> {
+  return getUserGenerationBalance(userId);
+}
+
+// Local ledger remainder. Used only to copy an existing balance into Creem once.
+export async function getLocalRemainingCredits(
+  userId: string
+): Promise<number> {
   const currentTime = new Date();
 
   const [result] = await db()
@@ -310,22 +335,16 @@ export async function getRemainingCredits(userId: string): Promise<number> {
         eq(credit.transactionType, CreditTransactionType.GRANT),
         eq(credit.status, CreditStatus.ACTIVE),
         gt(credit.remainingCredits, 0),
-        or(
-          isNull(credit.expiresAt), // Never expires
-          gt(credit.expiresAt, currentTime) // Not yet expired
-        )
+        or(isNull(credit.expiresAt), gt(credit.expiresAt, currentTime))
       )
     );
 
-  return parseInt(result?.total || '0');
+  return parseInt(result?.total || '0', 10);
 }
 
-// get remaining credits for multiple users (batch query to avoid N+1)
-export async function getRemainingCreditsBatch(
-  userIds: string[]
-): Promise<Map<string, number>> {
-  if (userIds.length === 0) return new Map();
-
+export async function listLocalRemainingCredits(): Promise<
+  Array<{ userId: string; remainingCredits: number }>
+> {
   const currentTime = new Date();
 
   const result = await db()
@@ -336,24 +355,27 @@ export async function getRemainingCreditsBatch(
     .from(credit)
     .where(
       and(
-        inArray(credit.userId, userIds),
         eq(credit.transactionType, CreditTransactionType.GRANT),
         eq(credit.status, CreditStatus.ACTIVE),
         gt(credit.remainingCredits, 0),
-        or(
-          isNull(credit.expiresAt),
-          gt(credit.expiresAt, currentTime)
-        )
+        or(isNull(credit.expiresAt), gt(credit.expiresAt, currentTime))
       )
     )
     .groupBy(credit.userId);
 
-  const creditsMap = new Map<string, number>();
-  for (const row of result) {
-    creditsMap.set(row.userId, parseInt(row.total || '0'));
-  }
+  return result
+    .map((row) => ({
+      userId: row.userId,
+      remainingCredits: parseInt(row.total || '0', 10),
+    }))
+    .filter((row) => row.remainingCredits > 0);
+}
 
-  return creditsMap;
+// Creem wallet balances for admin lists. Users without a wallet read as 0.
+export async function getRemainingCreditsBatch(
+  userIds: string[]
+): Promise<Map<string, number>> {
+  return getGenerationBalances(userIds);
 }
 
 // get today's consumed credits for a user
@@ -445,7 +467,9 @@ export async function grantCreditsForNewUser(user: User) {
   // Anti-abuse: skip credits for suspicious registrations
   const isAbuse = await checkRegistrationAbuse(user);
   if (isAbuse) {
-    console.log(`[anti-abuse] skipping credits for user ${user.id} (ip: ${user.ip}, deviceId: ${user.deviceId})`);
+    console.log(
+      `[anti-abuse] skipping credits for user ${user.id} (ip: ${user.ip}, deviceId: ${user.deviceId})`
+    );
     return;
   }
 
@@ -505,6 +529,26 @@ export async function grantCreditsForUser({
   };
 
   await createCredit(newCredit);
+
+  try {
+    // Free and admin grants are not purchases. Creem does not add them from a
+    // product, so they are credited to the generation wallet directly.
+    await creditGenerationWallet({
+      userId: user.id,
+      amount: credits,
+      idempotencyKey: `grant_${newCredit.id}`,
+      reference: `grant:${newCredit.id}`,
+    });
+  } catch (error) {
+    await db()
+      .update(credit)
+      .set({
+        status: CreditStatus.DELETED,
+        remainingCredits: 0,
+      })
+      .where(eq(credit.id, newCredit.id));
+    throw error;
+  }
 
   return newCredit;
 }

@@ -63,7 +63,8 @@ export function HomeGenerator({ className }: HomeGeneratorProps) {
   }, []);
 
   const canGuestGenerate = !user && guestGenerations < GUEST_LIMIT;
-  const remainingCredits = user?.credits?.remainingCredits ?? 0;
+  const rawCredits = user?.credits?.remainingCredits;
+  const remainingCredits = typeof rawCredits === 'number' ? rawCredits : null;
   const promptLength = prompt.trim().length;
   const isPromptTooLong = promptLength > MAX_PROMPT_LENGTH;
 
@@ -78,7 +79,7 @@ export function HomeGenerator({ className }: HomeGeneratorProps) {
       return;
     }
 
-    if (user && remainingCredits < 1) {
+    if (user && remainingCredits !== null && remainingCredits < 1) {
       setIsShowCreditsExhaustedModal(true);
       return;
     }
@@ -256,7 +257,7 @@ export function HomeGenerator({ className }: HomeGeneratorProps) {
           {isMounted && (
             <div className="text-center text-sm text-muted-foreground">
               {user ? (
-                <span>{t('credits_remaining', { credits: remainingCredits })}</span>
+                <span>{t('credits_remaining', { credits: remainingCredits ?? 0 })}</span>
               ) : (
                 <span>
                   {t('guest_remaining', { remaining: Math.max(0, GUEST_LIMIT - guestGenerations), total: GUEST_LIMIT })}
